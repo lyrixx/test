@@ -2,44 +2,36 @@
 
 namespace App\Security;
 
-use Psr\Cache\CacheItemPoolInterface;
+use League\OAuth2\Server\Exception\OAuthServerException;
+use League\OAuth2\Server\ResourceServer;
+use Psr\Http\Message\ServerRequestFactoryInterface;
 use Symfony\Component\Security\Core\Exception\BadCredentialsException;
 use Symfony\Component\Security\Http\AccessToken\AccessTokenHandlerInterface;
 use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
 
 /**
- * Opaque access tokens, kept in the cache until they expire.
+ * Validates the access tokens of the League bundle. The firewall uses it instead of the
+ * authenticator of the bundle, which does not send the RFC 9728 challenge MCP clients rely on.
  */
 final readonly class AccessTokenHandler implements AccessTokenHandlerInterface
 {
-    public const int TTL_IN_SECONDS = 86400;
-
     public function __construct(
-        private CacheItemPoolInterface $cache,
+        private ServerRequestFactoryInterface $requestFactory,
+        private ResourceServer $resourceServer,
     ) {
-    }
-
-    public function issue(string $userIdentifier): string
-    {
-        $accessToken = bin2hex(random_bytes(32));
-        $this->cache->save($this->cache->getItem(self::cacheKey($accessToken))->set($userIdentifier)->expiresAfter(self::TTL_IN_SECONDS));
-
-        return $accessToken;
     }
 
     public function getUserBadgeFrom(#[\SensitiveParameter] string $accessToken): UserBadge
     {
-        $item = $this->cache->getItem(self::cacheKey($accessToken));
-        if (!$item->isHit()) {
-            throw new BadCredentialsException('Invalid access token.');
+        // League only reads PSR-7 requests.
+        $request = $this->requestFactory->createServerRequest('GET', '/')->withHeader('Authorization', 'Bearer '.$accessToken);
+
+        try {
+            $request = $this->resourceServer->validateAuthenticatedRequest($request);
+        } catch (OAuthServerException $e) {
+            throw new BadCredentialsException('Invalid access token.', 0, $e);
         }
 
-        return new UserBadge($item->get());
-    }
-
-    // The token comes from the client: hashed, it cannot carry characters PSR-6 reserves.
-    private static function cacheKey(string $accessToken): string
-    {
-        return 'oauth_access_token.'.hash('sha256', $accessToken);
+        return new UserBadge($request->getAttribute('oauth_user_id'));
     }
 }

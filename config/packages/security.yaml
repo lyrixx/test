@@ -18,7 +18,8 @@ security:
                 resource_metadata:
                     resource: /mcp
                     authorization_servers: '%env(OAUTH_ISSUER)%'
-        main:
+        login:
+            pattern: ^/authorize
             stateless: true
             http_basic: ~
 
