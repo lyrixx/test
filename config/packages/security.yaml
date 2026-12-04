@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../schema.json
+security:
+    password_hashers:
+        Symfony\Component\Security\Core\User\InMemoryUser: auto
+
+    providers:
+        users:
+            memory:
+                users:
+                    alice: { password: '$2y$13$8xg6z/Cwk9gIioU2gPVXjeFRkLOr5P8NC2nkcdBbqNXsZ2pNBDTWi', roles: [ROLE_USER] }
+
+    firewalls:
+        mcp:
+            pattern: ^/mcp
+            stateless: true
+            access_token:
+                token_handler: App\Security\AccessTokenHandler
+                resource_metadata:
+                    resource: /mcp
+                    authorization_servers: '%env(OAUTH_ISSUER)%'
+        main:
+            stateless: true
+            http_basic: ~
+
+    access_control:
+        - { path: ^/(mcp|authorize), roles: IS_AUTHENTICATED_FULLY }
